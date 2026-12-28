@@ -121,6 +121,8 @@ table.ot{min-width:0;font-size:.9rem}
 #readList p{border-top:1px solid var(--line);padding:6px 0;font-size:.9rem}
 #readList b{display:block}
 #readList p.changed{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.fab{position:fixed;right:max(14px,calc(50% - 560px));bottom:calc(78px + env(safe-area-inset-bottom));z-index:6;width:60px;height:60px;border:0;border-radius:50%;background:var(--accent);color:var(--on);font-size:2.2rem;line-height:1;box-shadow:0 6px 20px #0005}
+body{padding-bottom:calc(150px + env(safe-area-inset-bottom))!important}
 /* สรุป */
 h2.head{margin:20px 4px 8px}
 #sum{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -184,6 +186,16 @@ h3{margin-top:16px;font-size:1rem}
   </div>
   <div id="notes" class="small"></div>
 </div>
+<button id="addBtn" class="fab" aria-label="เพิ่มเวรเดือนใหม่">+</button>
+<dialog id="addDlg"><div class="dhead"><h2>➕ เพิ่มเวรเดือนใหม่</h2><button class="btn icon" data-close aria-label="ปิด">✕</button></div>
+  <button class="btn primary block" id="pickBtn">📂 เลือกไฟล์ตารางเวร</button>
+  <p class="small" id="pickHint"></p>
+  <input type="file" id="addFile" hidden>
+  <h3>ยังไม่มีไฟล์?</h3>
+  <label>เดือนที่ต้องการ<select id="blankMonth"></select></label>
+  <button class="btn block" id="blankBtn">⬇️ โหลดฟอร์ม Excel เปล่า</button>
+  <p class="small">กรอกชื่อในช่องเวร บันทึก แล้วกลับมาเลือกไฟล์ด้านบน</p>
+</dialog>
 <div class="wrap"><button class="btn block" id="install">📲 ติดตั้งแอปลงเครื่อง</button></div>
 <dialog id="howDlg"><div class="dhead"><h2>ติดตั้งแอป</h2><button class="btn icon" data-close aria-label="ปิด">✕</button></div>
   <p><b>iPhone / iPad:</b> เปิดด้วย Safari กดปุ่มแชร์ แล้วเลือก "เพิ่มไปยังหน้าจอโฮม"</p>
@@ -229,10 +241,6 @@ h3{margin-top:16px;font-size:1rem}
   <button class="btn block" id="icsBtn">📆 ดาวน์โหลด .ics เดือนนี้</button>
   <h3>สำรองข้อมูล</h3>
   <div class="two"><button class="btn" id="jsonBtn">ส่งออก JSON</button></div>
-  <h3>นำเข้าตารางจากรูป</h3>
-  <button class="btn block" id="imgBtn">📷 เลือกรูปตารางเวร</button>
-  <p class="small">Claude จะอ่านรูปแล้วให้ตรวจก่อนบันทึก</p>
-  <input type="file" id="imgFile" accept="image/png,image/jpeg,image/webp" hidden>
 </dialog>
 
 <dialog id="setDlg"><div class="dhead"><h2>⚙️ ตั้งค่า</h2><button class="btn icon" data-close aria-label="ปิด">✕</button></div>
@@ -676,7 +684,7 @@ $('file').onchange=async ev=>{
   }catch(e){toast('ไฟล์ไม่ถูกต้อง')}
 };
 
-/* ---------- นำเข้าจากรูป ---------- */
+/* ---------- เพิ่มเวรเดือนใหม่จากไฟล์ ---------- */
 let sampler=null,parsed=null,abort=null;
 if(window.claude?.use)window.claude.use('sample').then(x=>sampler=x,()=>{});
 const readPrompt=()=>`รูปนี้คือตารางเวรรายเดือน สัปดาห์เริ่มวันอาทิตย์ แต่ละสัปดาห์มีแถวเลขวันที่ ตามด้วย 4 แถวช่วงเวลาตามลำดับ: ${[0,1,2,3].map(time).join(', ')}
@@ -704,43 +712,168 @@ function parseRead(r){
     if(inMonth){const day=d.getDate();x.fill=has(r.yellow,day)?'yellow':has(r.green,day)?'green':'';x.red=has(r.red,day)}
     out.push(x);
   });
-  return{y,m,days:out};
+  return{y,m,label:`${MONTHS[m]} ${y+543}`,days:out,unknownNames:[]};
 }
 function showRead(){
   const changed=x=>x.a.join()!==get(x.k).a.join();
   const unknown=parsed.days.filter(x=>x.unknown).length;
-  $('readTitle').textContent=`${MONTHS[parsed.m]} ${parsed.y+543}`;
-  $('readInfo').textContent=`อ่านได้ ${parsed.days.length} วัน · ต่างจากเดิม ${parsed.days.filter(changed).length} วัน (แถบสีม่วง)`+(unknown?` · มี ${unknown} วันที่อ่านบางช่องไม่ออก จะคงชื่อเดิมไว้`:'')+' กรุณาตรวจกับรูปก่อนบันทึก';
+  $('readTitle').textContent=parsed.label;
+  $('readInfo').textContent=`อ่านได้ ${parsed.days.length} วัน · ต่างจากเดิม ${parsed.days.filter(changed).length} วัน (แถบสีม่วง)`
+    +(unknown?` · มี ${unknown} วันที่อ่านบางช่องไม่ได้ จะคงค่าเดิมไว้`:'')
+    +(parsed.unknownNames.length?` · ชื่อที่ไม่อยู่ในรายการ: ${parsed.unknownNames.join(', ')}`:'')+' กรุณาตรวจก่อนบันทึก';
   $('readList').innerHTML=parsed.days.map(x=>{const d=parse(x.k);return `<p class="${changed(x)?'changed':''}"><b>${DOW[d.getDay()]} ${lbl(d)}${x.unknown?' ⚠️':''}</b>${x.a.map((p,s)=>`${time(s)} ${p<0?'—':esc(S.names[p])}`).join(' · ')}</p>`}).join('');
   $('readSave').hidden=false;
 }
-$('imgBtn').onclick=()=>{
+
+/* อ่านไฟล์ .xlsx (zip) โดยไม่ใช้ไลบรารีภายนอก */
+async function unzip(buf){
+  const v=new DataView(buf),td=new TextDecoder();
+  let e=buf.byteLength-22;while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;
+  if(e<0)throw new Error('zip');
+  let p=v.getUint32(e+16,true);const out={};
+  for(let i=v.getUint16(e+10,true);i>0;i--){
+    const method=v.getUint16(p+10,true),size=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),off=v.getUint32(p+42,true);
+    const name=td.decode(new Uint8Array(buf,p+46,nl));
+    p+=46+nl+v.getUint16(p+30,true)+v.getUint16(p+32,true);
+    if(!/^xl\/(sharedStrings|worksheets\/[^/]+)\.xml$/.test(name))continue;
+    const start=off+30+v.getUint16(off+26,true)+v.getUint16(off+28,true);
+    let data=new Blob([new Uint8Array(buf,start,size)]);
+    if(method===8)data=await new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+    if(data.size>8e6)throw new Error('big');
+    out[name]=new DOMParser().parseFromString(await data.text(),'application/xml');
+  }
+  return out;
+}
+const tags=(n,t)=>[...n.getElementsByTagNameNS('*',t)];
+const textOf=n=>tags(n,'t').filter(t=>t.parentNode.localName!=='rPh').map(t=>t.textContent).join('');
+async function readXlsx(buf){
+  const files=await unzip(buf);
+  const shared=files['xl/sharedStrings.xml']?tags(files['xl/sharedStrings.xml'],'si').map(textOf):[];
+  return Object.keys(files).filter(n=>n.startsWith('xl/worksheets/')).sort().map(n=>{
+    const grid=[];
+    for(const c of tags(files[n],'c')){
+      const m=/^([A-Z]+)(\d+)$/.exec(c.getAttribute('r')||'');if(!m||m[2]>2000)continue;
+      const col=[...m[1]].reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1,type=c.getAttribute('t');
+      const raw=tags(c,'v')[0]?.textContent??'';
+      const value=type==='s'?shared[+raw]||'':type==='inlineStr'?textOf(c):raw;
+      (grid[+m[2]-1]||=[])[col]=String(value).trim();
+    }
+    return grid;
+  });
+}
+const FULL=MONTHS.join('|'),SHORT=ABBR.map(a=>a.replace(/\./g,'\\.?\\s*')).join('|');
+function findMonth(grid){
+  const re=new RegExp(`(${FULL}|${SHORT})\\s*(?:พ\\.ศ\\.)?\\s*(\\d{4}|\\d{2})(?!\\d)`);
+  for(const row of grid)for(const cell of row||[]){
+    const x=re.exec(cell||'');if(!x)continue;
+    const word=x[1].replace(/[.\s]/g,'');
+    let m=MONTHS.indexOf(x[1]);if(m<0)m=ABBR.findIndex(a=>a.replace(/\./g,'')===word);
+    let y=+x[2];y=y<100?2500+y-543:y>2400?y-543:y;
+    if(m>=0&&y>=2000&&y<=2100)return{y,m};
+  }
+  return null;
+}
+/* แปลงหนึ่งชีตตามฟอร์ม: แถวเลขวันที่ ตามด้วย 4 แถวเวลา และ 7 คอลัมน์ อาทิตย์-เสาร์ */
+function parseGrid(grid,unknownNames){
+  const found=findMonth(grid);if(!found)return null;
+  const isTime=v=>/^\d{1,2}[.:]\d{2}\s*[-–]\s*\d{1,2}[.:]\d{2}/.test(v||'');
+  let sun=-1;for(const row of grid){const i=(row||[]).findIndex(v=>v==='อาทิตย์'||v==='อา.');if(i>=0){sun=i;break}}
+  const {y,m}=found,out=[],size=new Date(y,m+1,0).getDate();let prev=null;
+  for(let r=1;r+3<grid.length;r++){
+    const tc=(grid[r]||[]).findIndex(isTime);
+    if(tc<0||![1,2,3].every(i=>isTime(grid[r+i]?.[tc])))continue;
+    const first=sun>=0?sun:tc+1;
+    const nums=Array.from({length:7},(_,i)=>{let n=Number(grid[r-1]?.[first+i]);
+      if(n>40000){const d=new Date(Date.UTC(1899,11,30)+n*864e5);n=d.getUTCMonth()===m?d.getUTCDate():0}
+      return Number.isInteger(n)&&n>=1&&n<=size?n:0});
+    const at=nums.findIndex(n=>n);
+    const start=at>=0?add(mk(y,m,nums[at]),-at):prev?add(prev,7):null;
+    if(!start)continue;
+    prev=start;
+    for(let i=0;i<7;i++){
+      const d=add(start,i),k=key(d),old=get(k).a;let unknown=false;
+      const names=[0,1,2,3].map(s=>grid[r+s]?.[first+i]||'');
+      if(d.getMonth()!==m&&!names.some(Boolean))continue;
+      const a=names.map((name,s)=>{
+        if(!name||name==='-')return -1;
+        const p=S.names.indexOf(name);if(p>=0)return p;
+        unknown=true;unknownNames.add(name);return old[s];
+      });
+      out.push({k,a,unknown});
+    }
+    r+=3;
+  }
+  return out.length?{y,m,days:out}:null;
+}
+async function parseExcel(buf){
+  const unknown=new Set(),sheets=(await readXlsx(buf)).map(g=>parseGrid(g,unknown)).filter(Boolean);
+  if(!sheets.length)return null;
+  sheets.sort((a,b)=>a.y-b.y||a.m-b.m);
+  const days=new Map();
+  // วันในเดือนของชีตนั้นมีสิทธิ์เหนือวันคาบเกี่ยวจากชีตอื่น
+  for(const inMonth of[false,true])for(const sh of sheets)for(const x of sh.days)if((parse(x.k).getMonth()===sh.m)===inMonth)days.set(x.k,x);
+  const last=sheets[sheets.length-1];
+  return{y:last.y,m:last.m,label:sheets.map(x=>`${MONTHS[x.m]} ${x.y+543}`).join(', '),days:[...days.values()].sort((a,b)=>a.k<b.k?-1:1),unknownNames:[...unknown]};
+}
+function parseJson(text){
+  const r=JSON.parse(text.replace(/^\uFEFF/,''));
+  if(r?.app!=='team-roster'||!r.days)return null;
+  const data=clean(r),unknownNames=new Set();
+  const days=Object.keys(data.days).sort().map(k=>{
+    const e=data.days[k],old=get(k).a;let unknown=false;
+    const a=e.a.map((p,s)=>{if(p<0)return -1;const q=S.names.indexOf(data.names[p]);if(q>=0)return q;unknown=true;unknownNames.add(data.names[p]);return old[s]});
+    return{k,a,unknown,fill:e.fill||'',red:!!e.red,...(e.note?{note:e.note}:{}),...(e.ot&&data.names.join()===S.names.join()?{ot:e.ot}:{})};
+  });
+  if(!days.length)return null;
+  const d=parse(days[days.length-1].k);
+  return{y:d.getFullYear(),m:d.getMonth(),label:'ข้อมูลจากไฟล์ JSON',days,unknownNames:[...unknownNames]};
+}
+
+$('addBtn').onclick=()=>{
   if(locked())return;
-  if(!sampler){toast('นำเข้าจากรูปใช้ได้เมื่อเปิดผ่านลิงก์ Claude เท่านั้น');return}
-  $('imgFile').click();
+  const photo=!!window.claude?.use;
+  $('addFile').accept='.xlsx,.json'+(photo?',image/png,image/jpeg,image/webp':'');
+  $('pickHint').textContent=photo?'รองรับ Excel (.xlsx), JSON และรูปตาราง':'รองรับ Excel (.xlsx) และ JSON';
+  const n=new Date();
+  $('blankMonth').innerHTML=Array.from({length:12},(_,i)=>{const d=mk(n.getFullYear(),n.getMonth()+i+1,1);return `<option value="${key(d)}">${MONTHS[d.getMonth()]} ${d.getFullYear()+543}</option>`}).join('');
+  $('addDlg').showModal();
 };
-$('imgFile').onchange=async ev=>{
+$('pickBtn').onclick=()=>$('addFile').click();
+$('blankBtn').onclick=()=>{
+  const keep=view,data=S.days;view=parse($('blankMonth').value);S.days={};
+  let blob,name;try{blob=xlsx();name=`ฟอร์มเวร-${view.getFullYear()}-${pad(view.getMonth()+1)}.xlsx`}finally{view=keep;S.days=data}
+  download(name,blob);
+};
+$('addFile').onchange=async ev=>{
   const f=ev.target.files[0];ev.target.value='';if(!f)return;
-  $('sendDlg').close();parsed=null;
-  $('readTitle').textContent='อ่านรูปตาราง';$('readList').innerHTML='';$('readSave').hidden=true;
-  $('readInfo').textContent='กำลังอ่านรูป… อาจใช้เวลาประมาณ 1 นาที';
+  $('addDlg').close();parsed=null;
+  $('readTitle').textContent='อ่านไฟล์';$('readList').innerHTML='';$('readSave').hidden=true;
+  const image=f.type.startsWith('image/');
+  $('readInfo').textContent=image?'กำลังอ่านรูป… อาจใช้เวลาประมาณ 1 นาที':'กำลังอ่านไฟล์…';
   $('readDlg').showModal();
   abort?.abort();const ctl=abort=new AbortController();
   try{
-    const r=await sampler.json(readPrompt(),{images:[f],modelTier:'complex',signal:ctl.signal,cache:false});
-    if(ctl!==abort)return;
-    parsed=parseRead(r);
-    if(parsed)showRead();else $('readInfo').textContent='อ่านเป็นตารางเวรไม่ได้ ลองใช้รูปที่ชัดและเห็นครบทั้งตาราง';
+    let result;
+    if(image){
+      if(!sampler){$('readInfo').textContent='มุมมองนี้อ่านรูปไม่ได้ ใช้ไฟล์ Excel แทน';return}
+      result=parseRead(await sampler.json(readPrompt(),{images:[f],modelTier:'complex',signal:ctl.signal,cache:false}));
+    }else{
+      if(f.size>5e6)throw new Error('big');
+      result=/\.json$/i.test(f.name)?parseJson(await f.text()):await parseExcel(await f.arrayBuffer());
+    }
+    if(ctl!==abort||ctl.signal.aborted)return;
+    parsed=result;
+    if(parsed)showRead();else $('readInfo').textContent='ไม่พบตารางเวรในไฟล์ ต้องมีชื่อเดือนกับปี (เช่น ก.พ.70) และแถวเวลา 4 แถวตามฟอร์ม';
   }catch(e){
     if(ctl!==abort||e.code==='cancelled')return;
-    $('readInfo').textContent={not_granted:'ยังไม่ได้อนุญาตให้ใช้ Claude อ่านรูป',rate_limited:'ใช้งานถี่เกินไปหรือถึงขีดจำกัด ลองใหม่ภายหลัง',image_rejected:'เปิดรูปนี้ไม่ได้ ลองรูป PNG หรือ JPG อื่น',images_unavailable:'มุมมองนี้ส่งรูปให้ Claude ไม่ได้',invalid_json:'อ่านรูปไม่สำเร็จ ลองเลือกรูปอีกครั้ง'}[e.code]||'อ่านรูปไม่สำเร็จ ลองอีกครั้ง';
+    $('readInfo').textContent={not_granted:'ยังไม่ได้อนุญาตให้ใช้ Claude อ่านรูป',rate_limited:'ใช้งานถี่เกินไปหรือถึงขีดจำกัด ลองใหม่ภายหลัง',image_rejected:'เปิดรูปนี้ไม่ได้ ลองรูป PNG หรือ JPG อื่น',images_unavailable:'มุมมองนี้ส่งรูปให้ Claude ไม่ได้'}[e.code]||'อ่านไฟล์ไม่สำเร็จ ตรวจว่าเป็นไฟล์ .xlsx, .json หรือรูปที่เปิดได้';
   }
 };
 $('readDlg').addEventListener('close',()=>abort?.abort());
 $('readSave').onclick=()=>{
   const data=parsed;if(!data)return;
   $('readDlg').close();view=mk(data.y,data.m,1);
-  change(`นำเข้าแล้ว ${data.days.length} วัน`,()=>data.days.forEach(x=>{const e=edit(x.k);e.a=x.a;if('fill' in x){e.fill=x.fill;e.red=x.red}}));
+  change(`นำเข้าแล้ว ${data.days.length} วัน`,()=>data.days.forEach(x=>{const e=edit(x.k);e.a=[...x.a];for(const p of['fill','red','note','ot'])if(p in x)e[p]=x[p]}));
 };
 
 /* ---------- ตั้งค่า / นำทาง ---------- */
@@ -767,7 +900,6 @@ render();
 connect();
 
 /* ---------- PWA ---------- */
-$('imgBtn').hidden=true;$('imgBtn').previousElementSibling.hidden=true;$('imgBtn').nextElementSibling.hidden=true;
 const installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
 let prompter=null;
 $('install').hidden=!!installed;
