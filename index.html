@@ -239,6 +239,9 @@ h3{margin-top:16px;font-size:1rem}
   <button class="btn block" id="otBtn">⏱️ สรุป OT 2 งวด (CSV)</button>
   <label>ปฏิทินมือถือ (.ics) ของ<select id="who"></select></label>
   <button class="btn block" id="icsBtn">📆 ดาวน์โหลด .ics เดือนนี้</button>
+  <h3>อัปเดตให้ทุกเครื่อง</h3>
+  <button class="btn block" id="pubBtn">🌐 สร้างไฟล์ data.json</button>
+  <p class="small">สำหรับผู้ดูแลตาราง: อัปโหลดไฟล์นี้ขึ้น GitHub แล้วแอปที่ติดตั้งทุกเครื่องจะดึงไปเอง</p>
   <h3>สำรองข้อมูล</h3>
   <div class="two"><button class="btn" id="jsonBtn">ส่งออก JSON</button></div>
 </dialog>
@@ -876,6 +879,38 @@ $('readSave').onclick=()=>{
   change(`นำเข้าแล้ว ${data.days.length} วัน`,()=>data.days.forEach(x=>{const e=edit(x.k);e.a=[...x.a];for(const p of['fill','red','note','ot'])if(p in x)e[p]=x[p]}));
 };
 
+/* ---------- ข้อมูลกลาง data.json (แอปที่ติดตั้งจาก GitHub) ---------- */
+const PUB=KEY+'.published';
+const seen=()=>{try{return +localStorage.getItem(PUB)||0}catch(e){return 0}};
+const mark=v=>{try{localStorage.setItem(PUB,v)}catch(e){}};
+$('pubBtn').onclick=()=>{
+  const published=Date.now(),{theme:_,...data}=S;
+  mark(published);
+  download('data.json',new Blob([JSON.stringify({...data,published})],{type:'application/json'}));
+};
+let pulling=false;
+async function pull(){
+  if(window.claude?.use||!/^https?:$/.test(location.protocol)||pulling||document.querySelector('dialog[open]'))return;
+  pulling=true;
+  try{
+    const res=await fetch('data.json',{cache:'no-store'});
+    if(res.ok){
+      const r=await res.json();
+      if(r.app==='team-roster'&&r.days&&r.published>seen()){
+        const data=clean(r);
+        change('อัปเดตตารางล่าสุดแล้ว',()=>{
+          for(const[k,e] of Object.entries(data.days))S.days[k]={...e,...(e.ot||!S.days[k]?.ot?{}:{ot:S.days[k].ot})};
+          Object.assign(S,{names:data.names,slots:data.slots,brk:data.brk,otRate:data.otRate});
+        });
+        mark(r.published);
+      }
+    }
+  }catch(e){/* ออฟไลน์หรือยังไม่มีไฟล์ */}
+  pulling=false;
+}
+addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
+addEventListener('online',pull);
+
 /* ---------- ตั้งค่า / นำทาง ---------- */
 $('setBtn').onclick=()=>{
   if(locked())return;
@@ -898,6 +933,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('di
 document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>document.body.appendChild($('msg'))));
 render();
 connect();
+pull();
 
 /* ---------- PWA ---------- */
 const installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
