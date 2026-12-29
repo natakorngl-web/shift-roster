@@ -723,6 +723,7 @@ function showRead(){
   $('readTitle').textContent=parsed.label;
   $('readInfo').textContent=`อ่านได้ ${parsed.days.length} วัน · ต่างจากเดิม ${parsed.days.filter(changed).length} วัน (แถบสีม่วง)`
     +(unknown?` · มี ${unknown} วันที่อ่านบางช่องไม่ได้ จะคงค่าเดิมไว้`:'')
+    +(parsed.bad?` · มี ${parsed.bad} สัปดาห์ที่เลขวันที่ไม่ตรงกับเดือน จึงข้ามไป`:'')
     +(parsed.unknownNames.length?` · ชื่อที่ไม่อยู่ในรายการ: ${parsed.unknownNames.join(', ')}`:'')+' กรุณาตรวจก่อนบันทึก';
   $('readList').innerHTML=parsed.days.map(x=>{const d=parse(x.k);return `<p class="${changed(x)?'changed':''}"><b>${DOW[d.getDay()]} ${lbl(d)}${x.unknown?' ⚠️':''}</b>${x.a.map((p,s)=>`${time(s)} ${p<0?'—':esc(S.names[p])}`).join(' · ')}</p>`}).join('');
   $('readSave').hidden=false;
@@ -738,7 +739,7 @@ async function unzip(buf){
     const method=v.getUint16(p+10,true),size=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),off=v.getUint32(p+42,true);
     const name=td.decode(new Uint8Array(buf,p+46,nl));
     p+=46+nl+v.getUint16(p+30,true)+v.getUint16(p+32,true);
-    if(!/^xl\/(sharedStrings|worksheets\/[^/]+)\.xml$/.test(name))continue;
+    if(!/^xl\/(sharedStrings\.xml|workbook\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml)$/.test(name))continue;
     const start=off+30+v.getUint16(off+26,true)+v.getUint16(off+28,true);
     let data=new Blob([new Uint8Array(buf,start,size)]);
     if(method===8)data=await new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
@@ -752,6 +753,9 @@ const textOf=n=>tags(n,'t').filter(t=>t.parentNode.localName!=='rPh').map(t=>t.t
 async function readXlsx(buf){
   const files=await unzip(buf);
   const shared=files['xl/sharedStrings.xml']?tags(files['xl/sharedStrings.xml'],'si').map(textOf):[];
+  const rels={},titles={};
+  for(const r of files['xl/_rels/workbook.xml.rels']?tags(files['xl/_rels/workbook.xml.rels'],'Relationship'):[])rels[r.getAttribute('Id')]='xl/'+r.getAttribute('Target').replace(/^\/?(xl\/)?/,'');
+  for(const x of files['xl/workbook.xml']?tags(files['xl/workbook.xml'],'sheet'):[])titles[rels[x.getAttribute('r:id')]]=x.getAttribute('name');
   return Object.keys(files).filter(n=>n.startsWith('xl/worksheets/')).sort().map(n=>{
     const grid=[];
     for(const c of tags(files[n],'c')){
@@ -761,6 +765,7 @@ async function readXlsx(buf){
       const value=type==='s'?shared[+raw]||'':type==='inlineStr'?textOf(c):raw;
       (grid[+m[2]-1]||=[])[col]=String(value).trim();
     }
+    grid.sheetName=titles[n]||'';
     return grid;
   });
 }
@@ -778,25 +783,46 @@ function findMonth(grid){
 }
 /* แปลงหนึ่งชีตตามฟอร์ม: แถวเลขวันที่ ตามด้วย 4 แถวเวลา และ 7 คอลัมน์ อาทิตย์-เสาร์ */
 function parseGrid(grid,unknownNames){
-  const found=findMonth(grid);if(!found)return null;
+  const cands=[findMonth(grid),findMonth([[grid.sheetName]])].filter(Boolean);
+  if(!cands.length)return null;
   const isTime=v=>/^\d{1,2}[.:]\d{2}\s*[-–]\s*\d{1,2}[.:]\d{2}/.test(v||'');
   let sun=-1;for(const row of grid){const i=(row||[]).findIndex(v=>v==='อาทิตย์'||v==='อา.');if(i>=0){sun=i;break}}
-  const {y,m}=found,out=[],size=new Date(y,m+1,0).getDate();let prev=null;
+  const weeks=[];
   for(let r=1;r+3<grid.length;r++){
     const tc=(grid[r]||[]).findIndex(isTime);
     if(tc<0||![1,2,3].every(i=>isTime(grid[r+i]?.[tc])))continue;
     const first=sun>=0?sun:tc+1;
-    const nums=Array.from({length:7},(_,i)=>{let n=Number(grid[r-1]?.[first+i]);
-      if(n>40000){const d=new Date(Date.UTC(1899,11,30)+n*864e5);n=d.getUTCMonth()===m?d.getUTCDate():0}
-      return Number.isInteger(n)&&n>=1&&n<=size?n:0});
-    const at=nums.findIndex(n=>n);
-    const start=at>=0?add(mk(y,m,nums[at]),-at):prev?add(prev,7):null;
-    if(!start)continue;
-    prev=start;
+    const nums=Array.from({length:7},(_,i)=>{const n=Number(grid[r-1]?.[first+i]);
+      if(n>40000)return new Date(Date.UTC(1899,11,30)+n*864e5).getUTCDate();
+      return Number.isInteger(n)&&n>=1&&n<=31?n:0});
+    weeks.push({r,first,nums});r+=3;
+  }
+  /* หาวันอาทิตย์ต้นแถวที่เลขวันที่ตรงกันทุกช่อง สำหรับเดือนที่สมมติ */
+  const place=({y,m})=>{
+    const lo=mk(y,m,1),hi=mk(y,m+1,0),base=add(lo,-lo.getDay()-7);let prev=null,hit=0,bad=0;
+    const starts=weeks.map(w=>{
+      let s=null;
+      if(w.nums.some(n=>n)){
+        const ok=c=>add(c,6)>=lo&&c<=hi&&w.nums.every((n,i)=>!n||add(c,i).getDate()===n);
+        const next=prev&&add(prev,7);
+        if(next&&w.nums.every((n,i)=>!n||add(next,i).getDate()===n))s=next;
+        else for(let j=0;j<8&&!s;j++){const c=add(base,j*7);if(ok(c))s=c}
+        if(!s)bad++;else if(add(s,6)>=lo&&s<=hi)hit++;
+      }else if(prev)s=add(prev,7);
+      if(s)prev=s;
+      return s;
+    });
+    return{y,m,starts,hit,bad};
+  };
+  const best=cands.map(place).sort((a,b)=>b.hit-a.hit||a.bad-b.bad)[0];
+  const {y,m}=best,out=[];
+  weeks.forEach(({r,first},w)=>{
+    const start=best.starts[w];if(!start)return;
     for(let i=0;i<7;i++){
       const d=add(start,i),k=key(d),old=get(k).a;let unknown=false;
-      const names=[0,1,2,3].map(s=>grid[r+s]?.[first+i]||'');
-      if(d.getMonth()!==m&&!names.some(Boolean))continue;
+      const names=[0,1,2,3].map(s=>String(grid[r+s]?.[first+i]||'').trim());
+      /* ช่องว่างนอกเดือน หรือทั้งสัปดาห์ที่ไม่มีเลขวันที่ ไม่นำมาใช้ */
+      if(!names.some(Boolean)&&(d.getMonth()!==m||!weeks[w].nums.some(n=>n)))continue;
       const a=names.map((name,s)=>{
         if(!name||name==='-')return -1;
         const p=S.names.indexOf(name);if(p>=0)return p;
@@ -804,9 +830,8 @@ function parseGrid(grid,unknownNames){
       });
       out.push({k,a,unknown});
     }
-    r+=3;
-  }
-  return out.length?{y,m,days:out}:null;
+  });
+  return out.length?{y,m,days:out,bad:best.bad}:null;
 }
 async function parseExcel(buf){
   const unknown=new Set(),sheets=(await readXlsx(buf)).map(g=>parseGrid(g,unknown)).filter(Boolean);
@@ -816,7 +841,7 @@ async function parseExcel(buf){
   // วันในเดือนของชีตนั้นมีสิทธิ์เหนือวันคาบเกี่ยวจากชีตอื่น
   for(const inMonth of[false,true])for(const sh of sheets)for(const x of sh.days)if((parse(x.k).getMonth()===sh.m)===inMonth)days.set(x.k,x);
   const last=sheets[sheets.length-1];
-  return{y:last.y,m:last.m,label:sheets.map(x=>`${MONTHS[x.m]} ${x.y+543}`).join(', '),days:[...days.values()].sort((a,b)=>a.k<b.k?-1:1),unknownNames:[...unknown]};
+  return{y:last.y,m:last.m,label:sheets.map(x=>`${MONTHS[x.m]} ${x.y+543}`).join(', '),days:[...days.values()].sort((a,b)=>a.k<b.k?-1:1),unknownNames:[...unknown],bad:sheets.reduce((n,x)=>n+x.bad,0)};
 }
 function parseJson(text){
   const r=JSON.parse(text.replace(/^\uFEFF/,''));
@@ -906,7 +931,23 @@ async function pull(){
       }
     }
   }catch(e){/* ออฟไลน์หรือยังไม่มีไฟล์ */}
+  try{await pullExcel()}catch(e){/* ออฟไลน์หรือไฟล์เสีย */}
   pulling=false;
+}
+/* roster.xlsx ที่วางไว้ข้างแอป: ใช้เมื่อเนื้อไฟล์เปลี่ยน และอ่านได้ครบไม่มีข้อสงสัยเท่านั้น */
+const XKEY=KEY+'.xlsx';
+async function pullExcel(){
+  const res=await fetch('roster.xlsx',{cache:'no-store'});
+  if(!res.ok)return;
+  const buf=await res.arrayBuffer();
+  const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',buf))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  let last='';try{last=localStorage.getItem(XKEY)||''}catch(e){}
+  if(hash===last)return;
+  const x=await parseExcel(buf);
+  if(!x||x.bad||x.unknownNames.length){toast('ไฟล์ roster.xlsx อ่านได้ไม่ครบ จึงยังไม่อัปเดต');return}
+  if(document.querySelector('dialog[open]'))return;
+  change('อัปเดตตารางจาก Excel แล้ว',()=>{for(const d of x.days)S.days[d.k]={...S.days[d.k],a:d.a}});
+  try{localStorage.setItem(XKEY,hash)}catch(e){}
 }
 addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
 addEventListener('online',pull);
