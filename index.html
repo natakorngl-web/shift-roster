@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#312e81">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-title" content="ตารางเวร">
-<meta name="claude:search" content="A Thai team shift roster calendar for four time slots. Switch between a daily card list, a compact month grid and a full table, filter by person, edit shifts and export as image or Excel.">
+<meta name="claude:search" content="A Thai team shift roster calendar. Switch between a daily card list, a compact month grid and a full table, filter by person, edit shifts and export as image or Excel.">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#f2f4f8;--card:#fff;--text:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#4f46e5;--on:#fff;--soft:#e9edf4;--red:#c8102e;
@@ -143,7 +143,7 @@ dialog::backdrop{background:#020617a6}
 .dhead{display:flex;align-items:center;gap:8px;position:sticky;top:0;background:var(--card);padding:14px 0 8px;z-index:3}
 .dhead h2{flex:1}
 label{display:block;margin-top:10px;font-weight:600;font-size:.95rem}
-input[type=text],input[type=date],input[type=time],input[type=number],select{display:block;width:100%;min-width:0;min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:6px 10px;font-weight:400}
+input[type=text],input[type=password],input[type=date],input[type=time],input[type=number],select{display:block;width:100%;min-width:0;min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:6px 10px;font-weight:400}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .two .btn{margin-top:8px}
 .btn[aria-pressed="true"]{border:3px solid var(--accent)}
@@ -232,6 +232,14 @@ h3{margin-top:16px;font-size:1rem}
   <button class="btn primary block" id="copyGo">เติมตาราง</button>
 </dialog>
 
+<dialog id="keyDlg"><div class="dhead"><h2>🔑 รหัสผู้ดูแล</h2><button class="btn icon" data-close aria-label="ปิด">✕</button></div>
+  <p class="small">ใส่ token ของ GitHub ครั้งเดียว เก็บไว้เฉพาะเครื่องนี้ ห้ามส่งให้คนอื่น</p>
+  <label>Token<input type="password" id="ghKey" autocomplete="off" spellcheck="false" placeholder="github_pat_..."></label>
+  <p class="small"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">สร้าง token ที่ GitHub</a> · Repository access: เลือกเฉพาะ repo ตารางเวร · Permissions: Contents = Read and write</p>
+  <button class="btn primary block" id="keySave">บันทึกรหัส</button>
+  <button class="btn block" id="keyDel">ลบรหัสออกจากเครื่องนี้</button>
+</dialog>
+
 <dialog id="sendDlg"><div class="dhead"><h2 id="sendTitle"></h2><button class="btn icon" data-close aria-label="ปิด">✕</button></div>
   <button class="btn primary block" id="pngBtn">🖼️ รูปภาพ PNG (ส่งทาง LINE)</button>
   <button class="btn block" id="xlsxBtn">📊 ไฟล์ Excel (.xlsx)</button>
@@ -240,6 +248,8 @@ h3{margin-top:16px;font-size:1rem}
   <label>ปฏิทินมือถือ (.ics) ของ<select id="who"></select></label>
   <button class="btn block" id="icsBtn">📆 ดาวน์โหลด .ics เดือนนี้</button>
   <h3>อัปเดตให้ทุกเครื่อง</h3>
+  <button class="btn primary block" id="pushBtn" hidden>🚀 ส่งให้ทุกเครื่อง</button>
+  <button class="btn block" id="keyBtn" hidden>🔑 รหัสผู้ดูแล</button>
   <button class="btn block" id="pubBtn">🌐 สร้างไฟล์ data.json</button>
   <p class="small">สำหรับผู้ดูแลตาราง: อัปโหลดไฟล์นี้ขึ้น GitHub แล้วแอปที่ติดตั้งทุกเครื่องจะดึงไปเอง</p>
   <h3>สำรองข้อมูล</h3>
@@ -259,6 +269,7 @@ h3{margin-top:16px;font-size:1rem}
   <p id="readInfo" role="status"></p>
   <div id="readList"></div>
   <button class="btn primary block" id="readSave" hidden>บันทึกลงตาราง</button>
+  <button class="btn block" id="readPush" hidden>🚀 บันทึกและส่งให้ทุกเครื่อง</button>
 </dialog>
 <div id="msg" role="status"><span></span><button>เลิกทำ</button></div>
 
@@ -297,19 +308,28 @@ function seed(){
   });
   return days;
 }
-const defaults=()=>({app:'team-roster',names:['ธนฉัตร','ธีรภัทร','สมภพ','วรวิช'],slots:[['06:00','15:00'],['08:00','17:00'],['17:00','03:00'],['17:00','06:00']],brk:0,otRate:[0,0,1,4],days:seed(),theme:''});
+/* จำนวนกะมาจากค่าตั้งต้นของแต่ละโรงฟัก */
+const SLOTS=[['06:00','15:00'],['08:00','17:00'],['17:00','03:00'],['17:00','06:00']];
+const NS=SLOTS.length,IDX=[...SLOTS.keys()];
+const defaults=()=>({app:'team-roster',names:['ธนฉัตร','ธีรภัทร','สมภพ','วรวิช'],slots:SLOTS.map(x=>[...x]),brk:0,otRate:[0,0,1,4],days:seed(),theme:''});
+const isNight=s=>S.slots[s][0]>='12:00';
+/* คอลัมน์ OT: กะที่ตั้งชั่วโมงไว้ ถ้ายังไม่ตั้งเลยใช้กะกลางคืน */
+const otSlots=()=>{const a=IDX.filter(s=>S.otRate[s]>0);return a.length?a:IDX.filter(isNight)};
+/* กะที่มีเฉพาะบางวัน (ซ่อนในหน้ารายวันเมื่อว่างวันจันทร์-ศุกร์) */
+const optional=(s,d)=>NS>4&&s===0&&d.getDay()%6!==0;
+const pos=s=>s-(NS-4);
 function clean(r){
   const o=defaults();
   if(!r||r.app!=='team-roster')return o;
   o.names=o.names.map((n,i)=>String((r.names||[])[i]||n).slice(0,20));
   o.slots=o.slots.map((s,i)=>s.map((t,j)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(((r.slots||[])[i]||[])[j])?r.slots[i][j]:t));
   o.brk=Math.min(240,Math.max(0,+r.brk||0));
-  o.otRate=o.otRate.map((v,i)=>{const n=(r.otRate||[])[i];return i>1&&n!=null&&n!==''?Math.min(24,Math.max(0,+n||0)):v});
+  o.otRate=o.otRate.map((v,i)=>{const n=(r.otRate||[])[i];return n!=null&&n!==''?Math.min(24,Math.max(0,+n||0)):v});
   o.theme=r.theme==='dark'||r.theme==='light'?r.theme:'';
   o.days={};
   for(const[k,v] of Object.entries(r.days||{})){
     if(!isKey(k)||!v)continue;
-    const e={a:[0,1,2,3].map(i=>{const p=(v.a||[])[i];return[0,1,2,3].includes(p)?p:-1})};
+    const e={a:IDX.map(i=>{const p=(v.a||[])[i];return[0,1,2,3].includes(p)?p:-1})};
     if(v.fill==='green'||v.fill==='yellow')e.fill=v.fill;
     if(v.red)e.red=true;
     if(v.note)e.note=String(v.note).slice(0,200);
@@ -393,7 +413,7 @@ function toast(text,undo){
 function change(text,fn){if(locked())return;const before=JSON.stringify(S);fn();render();toast(text,()=>{S=clean(JSON.parse(before));render();save()});save()}
 
 /* สีพื้นของช่อง : row 0 = แถววันที่, 1-4 = ช่วงเวลา */
-const tone=(e,row)=>e.fill==='yellow'?'yellow':row>=3?'night':e.fill||'';
+const tone=(e,row)=>e.fill==='yellow'?'yellow':row>0&&isNight(row-1)?'night':e.fill||'';
 const dark=matchMedia('(prefers-color-scheme: dark)');
 const theme=()=>S.theme||(dark.matches?'dark':'light');
 dark.addEventListener('change',()=>render());
@@ -405,11 +425,11 @@ const dim=p=>who>=0&&p!==who?' dim':'';
 const lbl=d=>`${d.getDate()} ${ABBR[d.getMonth()]}`;
 /* OT กะกลางคืน แบ่งงวด 1-15 และ 16-สิ้นเดือน ; extra = OT ที่กรอกเองรายวัน */
 function otReport(){
-  const blank=()=>({n:[0,0],extra:0,h:0});
+  const blank=()=>({n:IDX.map(()=>0),extra:0,h:0});
   const out=S.names.map(()=>[blank(),blank()]);
   for(const d of monthDays()){
     const e=get(key(d)),half=d.getDate()<=15?0:1;
-    e.a.forEach((p,s)=>{if(p>=0&&s>1){out[p][half].n[s-2]++;out[p][half].h+=S.otRate[s]}});
+    e.a.forEach((p,s)=>{if(p>=0){out[p][half].n[s]++;out[p][half].h+=S.otRate[s]}});
     (e.ot||[]).forEach((v,p)=>{out[p][half].extra+=v;out[p][half].h+=v});
   }
   return out;
@@ -418,8 +438,8 @@ const lastDay=()=>new Date(view.getFullYear(),view.getMonth()+1,0).getDate();
 const round=n=>Math.round(n*100)/100;
 function renderOt(){
   const rep=otReport(),names=['1–15',`16–${lastDay()}`];
-  $('otBox').innerHTML=names.map((label,h)=>`<div class="otcard"><h3>งวดวันที่ ${label} ${ABBR[view.getMonth()]}</h3><table class="ot"><thead><tr><th>ชื่อ</th>${[2,3].map(s=>`<th>${time(s).replace('-','<wbr>-')}<small>เวรละ ${S.otRate[s]} ชม.</small></th>`).join('')}<th>เพิ่ม<small>ชม.</small></th><th>รวม OT<small>ชม.</small></th></tr></thead><tbody>`
-    +rep.map((x,i)=>`<tr class="p${i}"><th>${esc(S.names[i])}</th><td>${x[h].n[0]}</td><td>${x[h].n[1]}</td><td>${round(x[h].extra)}</td><td><b>${round(x[h].h)}</b></td></tr>`).join('')
+  $('otBox').innerHTML=names.map((label,h)=>`<div class="otcard"><h3>งวดวันที่ ${label} ${ABBR[view.getMonth()]}</h3><table class="ot"><thead><tr><th>ชื่อ</th>${otSlots().map(s=>`<th>${time(s).replace('-','<wbr>-')}<small>เวรละ ${S.otRate[s]} ชม.</small></th>`).join('')}<th>เพิ่ม<small>ชม.</small></th><th>รวม OT<small>ชม.</small></th></tr></thead><tbody>`
+    +rep.map((x,i)=>`<tr class="p${i}"><th>${esc(S.names[i])}</th>${otSlots().map(s=>`<td>${x[h].n[s]}</td>`).join('')}<td>${round(x[h].extra)}</td><td><b>${round(x[h].h)}</b></td></tr>`).join('')
     +'</tbody></table></div>').join('')+'<p class="small">ตัวเลขในช่องกะคือจำนวนเวร · แก้ชั่วโมง OT ต่อเวรได้ในตั้งค่า</p>';
 }
 function render(){
@@ -435,22 +455,22 @@ function render(){
     return `<article class="dcard ${e.fill||''} ${k===today?'today':''}" id="d${k}">
       <button class="side ${e.fill||''} ${e.red||!d.getDay()?'red':''}" data-day="${k}" aria-label="แก้ไขวันที่ ${lbl(d)}"><span>${DOW[d.getDay()]}</span><b>${d.getDate()}</b><span>${k===today?'วันนี้':ABBR[d.getMonth()]}</span></button>
       <div class="rows">${HOL[k]?`<p class="tag">🎌 ${HOL[k]}</p>`:''}${e.note?`<p class="tag note">📝 ${esc(e.note)}</p>`:''}`
-      +e.a.map((p,s)=>`<button class="row${dim(p)}" data-cell="${k}" data-slot="${s}"><span class="time">${s<2?'☀️':'🌙'} ${time(s)}</span><span class="pill ${p<0?'none':'p'+p}">${p<0?'— ว่าง':esc(S.names[p])}</span></button>`).join('')
+      +e.a.map((p,s)=>p<0&&optional(s,d)?'':`<button class="row${dim(p)}" data-cell="${k}" data-slot="${s}"><span class="time">${isNight(s)?'🌙':'☀️'} ${time(s)}</span><span class="pill ${p<0?'none':'p'+p}">${p<0?'— ว่าง':esc(S.names[p])}</span></button>`).join('')
       +'</div></article>';
   }).join('');
   $('month').innerHTML='<div class="grid">'+DOW.map((d,i)=>`<div class="dow">${['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'][i]}</div>`).join('')
     +weeks().flat().map(d=>{const k=key(d),e=get(k),out=d.getMonth()!==view.getMonth();
       return `<button class="mday ${e.fill||''} ${k===today?'today':''} ${out?'out':''}" data-day="${k}" aria-label="${lbl(d)} ${e.a.map((p,s)=>time(s)+' '+(p<0?'ว่าง':esc(S.names[p]))).join(', ')}"><b class="${e.red?'red':''}">${d.getDate()}${e.note?'•':''}</b>${e.a.map(p=>`<span class="mini ${p<0?'none':'p'+p}${dim(p)}">${p<0?'':esc(S.names[p])}</span>`).join('')}</button>`}).join('')
-    +`</div><p class="legend">ในแต่ละวันเรียงจากบนลงล่าง: ${[0,1,2,3].map(time).join(' · ')}<br>แตะวันเพื่อดูและแก้ไข</p>`;
+    +`</div><p class="legend">ในแต่ละวันเรียงจากบนลงล่าง: ${IDX.map(time).join(' · ')}<br>แตะวันเพื่อดูและแก้ไข</p>`;
   let h='<colgroup><col class="time">'+'<col>'.repeat(7)+'</colgroup><thead><tr><th></th>'+DOW.map((d,i)=>`<th class="${i%6?'':'we'}">${d}</th>`).join('')+'</tr></thead><tbody>';
   for(const w of weeks()){
     h+='<tr class="date"><th></th>'+w.map(d=>{const k=key(d),e=get(k),inM=d.getMonth()===view.getMonth();
       return `<td><button class="dbtn ${e.fill||''} ${e.red?'red':''} ${k===today?'today':''}" data-day="${k}" aria-label="${lbl(d)}">${inM?`<b>${d.getDate()}</b>`+(e.note?' 📝':''):'&nbsp;'}${inM&&HOL[k]?`<small>${HOL[k]}</small>`:''}</button></td>`}).join('')+'</tr>';
-    for(let s=0;s<4;s++)h+=`<tr class="s${s}"><th class="t${s}">${time(s).replace('-','<wbr>-')}</th>`+w.map(d=>{const k=key(d),e=get(k),p=e.a[s],n=p<0?'':esc(S.names[p]);
-      return `<td class="${s>1?'night':''}"><button class="${dim(p)}" data-cell="${k}" data-slot="${s}" aria-label="${lbl(d)} ${time(s)} ${n||'ว่าง'}">${n}</button></td>`}).join('')+'</tr>';
+    for(let s=0;s<NS;s++)h+=`<tr class="s${pos(s)}"><th class="t${Math.max(0,pos(s))}">${time(s).replace('-','<wbr>-')}</th>`+w.map(d=>{const k=key(d),e=get(k),p=e.a[s],n=p<0?'':esc(S.names[p]);
+      return `<td class="${isNight(s)?'night':''}"><button class="${dim(p)}" data-cell="${k}" data-slot="${s}" aria-label="${lbl(d)} ${time(s)} ${n||'ว่าง'}">${n}</button></td>`}).join('')+'</tr>';
   }
   $('cal').innerHTML=h+'</tbody>';
-  const stats=S.names.map(()=>({c:[0,0,0,0],h:0,ot:0})),notes=[];
+  const stats=S.names.map(()=>({c:IDX.map(()=>0),h:0,ot:0})),notes=[];
   for(const d of days){
     const e=get(key(d));
     e.a.forEach((p,s)=>{if(p>=0){stats[p].c[s]++;stats[p].h+=hours(s)}});
@@ -458,7 +478,7 @@ function render(){
     if(e.note)notes.push(`<p>${lbl(d)} · ${esc(e.note)}</p>`);
   }
   const r=round,ot=otReport();
-  $('sum').innerHTML=stats.map((x,i)=>`<button class="stat p${i}" data-who="${i}" aria-pressed="${who===i}"><strong>${esc(S.names[i])}</strong><b>${x.c.reduce((a,b)=>a+b)}</b> เวร<span>ทำงาน ${r(x.h)} ชม.</span><span><b class="otn">OT ${r(ot[i][0].h+ot[i][1].h)}</b> ชม. (${r(ot[i][0].h)} + ${r(ot[i][1].h)})</span><span>☀️ ${x.c[0]+x.c[1]} · 🌙 ${x.c[2]+x.c[3]}</span></button>`).join('');
+  $('sum').innerHTML=stats.map((x,i)=>`<button class="stat p${i}" data-who="${i}" aria-pressed="${who===i}"><strong>${esc(S.names[i])}</strong><b>${x.c.reduce((a,b)=>a+b)}</b> เวร<span>ทำงาน ${r(x.h)} ชม.</span><span><b class="otn">OT ${r(ot[i][0].h+ot[i][1].h)}</b> ชม. (${r(ot[i][0].h)} + ${r(ot[i][1].h)})</span><span>☀️ ${x.c.reduce((n,v,s)=>n+(isNight(s)?0:v),0)} · 🌙 ${x.c.reduce((n,v,s)=>n+(isNight(s)?v:0),0)}</span></button>`).join('');
   $('notes').innerHTML=notes.join('');
   renderOt();
   $('report').hidden=!showSum;
@@ -494,7 +514,7 @@ document.querySelector('.wrap').addEventListener('click',ev=>{
     $('dayTitle').textContent=`${DOW[d.getDay()]} ${d.getDate()} ${ABBR[d.getMonth()]} ${d.getFullYear()+543}`;
     $('fill').value=e.fill||'';$('red').checked=!!e.red;$('note').value=e.note||'';
     $('ots').innerHTML=S.names.map((n,i)=>`<label>${esc(n)}<input type="number" min="0" max="24" step="0.5" inputmode="decimal" value="${(e.ot||[])[i]||0}"></label>`).join('');
-    $('daySlots').innerHTML=[0,1,2,3].map(s=>`<label>${time(s)}<select>${['ว่าง',...S.names].map((n,i)=>`<option value="${i-1}" ${e.a[s]===i-1?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`).join('');
+    $('daySlots').innerHTML=IDX.map(s=>`<label>${time(s)}<select>${['ว่าง',...S.names].map((n,i)=>`<option value="${i-1}" ${e.a[s]===i-1?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`).join('');
     $('dayDlg').showModal();
   }
 });
@@ -546,12 +566,12 @@ async function download(name,blob){
 }
 /* โครงตารางกลางสำหรับ PNG และ Excel: แต่ละช่อง = {t:ข้อความ, bg, red, bold, navy, left} */
 function sheet(){
-  const color={green:'D8E4BC',yellow:'FFFF00',night:'D9D9D9','':'FFFFFF'},times=['DAEEF3','B7DEE8','D9D9D9','A6A6A6'];
+  const color={green:'D8E4BC',yellow:'FFFF00',night:'D9D9D9','':'FFFFFF'},times=['EBF5F9','DAEEF3','B7DEE8','D9D9D9','A6A6A6'].slice(5-NS);
   const rows=[[{t:'',bg:'FFFFFF'},{t:title(),bg:'FFFFFF',bold:true},...Array(6).fill({t:'',bg:'FFFFFF'})],
     [{t:'',bg:'FFFFFF'},...DOW.map((d,i)=>({t:d,bg:i%6?'FFFFFF':'F2DCDB',red:!(i%6),bold:true}))]];
   for(const w of weeks()){
     rows.push([{t:'',bg:'FFFFFF'},...w.map(d=>{const e=get(key(d));return{t:d.getMonth()===view.getMonth()?String(d.getDate()):'',bg:color[tone(e,0)],red:e.red,left:true}})]);
-    for(let s=0;s<4;s++)rows.push([{t:time(s).replace(/(\d\d\.\d\d)/g,'$1'),bg:times[s],bold:true,navy:s<2},...w.map(d=>{const e=get(key(d)),p=e.a[s];return{t:p<0?'':S.names[p],bg:color[tone(e,s+1)]}})]);
+    for(let s=0;s<NS;s++)rows.push([{t:time(s).replace(/(\d\d\.\d\d)/g,'$1'),bg:times[s],bold:true,navy:!isNight(s)},...w.map(d=>{const e=get(key(d)),p=e.a[s];return{t:p<0?'':S.names[p],bg:color[tone(e,s+1)]}})]);
   }
   return rows;
 }
@@ -575,10 +595,11 @@ async function png(){
   });
   line(W,1,width,1);line(W,T,width,T);line(W,T*2,width,T*2);
   for(let i=1;i<=8;i++){const x=Math.min(i*W,width-1);line(x,i===1||i===8?0:T,x,height)}
-  for(let w=0,top=T*2;w<(rows.length-2)/5;w++,top+=H*5){
-    for(let j=1;j<3;j++)line(W,top+H*j,width,top+H*j,1,[],'#d0d0d0');
-    line(W,top+H*3,width,top+H*3,1,[2,2]);
-    line(W,Math.min(top+H*5,height-1),width,Math.min(top+H*5,height-1));
+  const block=NS+1;
+  for(let w=0,top=T*2;w<(rows.length-2)/block;w++,top+=H*block){
+    for(let j=1;j<NS-1;j++)line(W,top+H*j,width,top+H*j,1,[],'#d0d0d0');
+    line(W,top+H*(NS-1),width,top+H*(NS-1),1,[2,2]);
+    line(W,Math.min(top+H*block,height-1),width,Math.min(top+H*block,height-1));
   }
   return new Promise(res=>c.toBlob(res,'image/png'));
 }
@@ -607,12 +628,12 @@ function xlsx(){
   const col='ABCDEFGH';
   let data='';
   rows.forEach((row,r)=>{
-    const pos=r<2?-1:(r-2)%5;
+    const at=r<2?-1:(r-2)%(NS+1);
     data+=`<row r="${r+1}" ht="22" customHeight="1">`+row.map((o,i)=>{
       const side=(n,style)=>style?`<${n} style="${style}"><color rgb="FF000000"/></${n}>`:`<${n}/>`;
       const day=i>0;
-      const top=day&&(r<2||pos===0)?'medium':day&&pos===3?'dotted':'';
-      const bottom=day&&(r<2||pos===4)?'medium':day&&pos===2?'dotted':'';
+      const top=day&&(r<2||at===0)?'medium':day&&at===NS-1?'dotted':'';
+      const bottom=day&&(r<2||at===NS)?'medium':day&&at===NS-2?'dotted':'';
       const lr=day&&r>0?'medium':'';
       const b=id(borders,`<border>${side('left',lr||(r===0&&i===1?'medium':''))}${side('right',lr||(r===0&&i===7?'medium':''))}${side('top',top)}${side('bottom',bottom)}</border>`);
       const x=id(xfs,`<xf numFmtId="0" fontId="${id(fonts,font(o))}" fillId="${id(fills,fill(o.bg))}" borderId="${b}" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${o.left?'left':'center'}" vertical="center" shrinkToFit="1"/></xf>`);
@@ -647,14 +668,14 @@ $('pngBtn').onclick=async()=>{
 $('xlsxBtn').onclick=()=>download(fileName('xlsx'),xlsx());
 $('csvBtn').onclick=()=>{
   const q=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return `"${v.replace(/"/g,'""')}"`};
-  const rows=[['วันที่','วัน',...[0,1,2,3].map(time),'บันทึก',...S.names.map(n=>'OT '+n)]];
+  const rows=[['วันที่','วัน',...IDX.map(time),'บันทึก',...S.names.map(n=>'OT '+n)]];
   for(const d of monthDays()){const e=get(key(d));rows.push([`${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()+543}`,DOW[d.getDay()],...e.a.map(p=>p<0?'':S.names[p]),e.note||'',...[0,1,2,3].map(i=>(e.ot||[])[i]||'')])}
   download(fileName('csv'),new Blob(['\uFEFF'+rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
 };
 $('otBtn').onclick=()=>{
   const q=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return `"${v.replace(/"/g,'""')}"`};
-  const rows=[['งวด','ชื่อ','เวร '+time(2),'เวร '+time(3),'OT เพิ่มเติม (ชม.)','รวม OT (ชม.)']],rep=otReport();
-  [0,1].forEach(h=>rep.forEach((x,i)=>rows.push([`${h?16:1}-${h?lastDay():15} ${ABBR[view.getMonth()]} ${view.getFullYear()+543}`,S.names[i],x[h].n[0],x[h].n[1],round(x[h].extra),round(x[h].h)])));
+  const cols=otSlots(),rows=[['งวด','ชื่อ',...cols.map(s=>'เวร '+time(s)),'OT เพิ่มเติม (ชม.)','รวม OT (ชม.)']],rep=otReport();
+  [0,1].forEach(h=>rep.forEach((x,i)=>rows.push([`${h?16:1}-${h?lastDay():15} ${ABBR[view.getMonth()]} ${view.getFullYear()+543}`,S.names[i],...cols.map(s=>x[h].n[s]),round(x[h].extra),round(x[h].h)])));
   download(`ot-${view.getFullYear()}-${pad(view.getMonth()+1)}.csv`,new Blob(['\uFEFF'+rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
 };
 function ics(p){
@@ -690,11 +711,11 @@ $('file').onchange=async ev=>{
 /* ---------- เพิ่มเวรเดือนใหม่จากไฟล์ ---------- */
 let sampler=null,parsed=null,abort=null;
 if(window.claude?.use)window.claude.use('sample').then(x=>sampler=x,()=>{});
-const readPrompt=()=>`รูปนี้คือตารางเวรรายเดือน สัปดาห์เริ่มวันอาทิตย์ แต่ละสัปดาห์มีแถวเลขวันที่ ตามด้วย 4 แถวช่วงเวลาตามลำดับ: ${[0,1,2,3].map(time).join(', ')}
+const readPrompt=()=>`รูปนี้คือตารางเวรรายเดือน สัปดาห์เริ่มวันอาทิตย์ แต่ละสัปดาห์มีแถวเลขวันที่ ตามด้วย ${NS} แถวช่วงเวลาตามลำดับ: ${[0,1,2,3].map(time).join(', ')}
 รหัสชื่อ: ${S.names.map((n,i)=>`${i}=${n}`).join(', ')}
 ตอบเป็น JSON อย่างเดียว รูปแบบ:
 {"month":1,"yearBE":2570,"weeks":[["----","0123","0123","0123","0123","0123","-1-3"]],"green":[16,17],"yellow":[23],"red":[10,11]}
-- weeks: ทุกสัปดาห์ในรูปจากบนลงล่าง สัปดาห์ละ 7 ข้อความ (อาทิตย์ถึงเสาร์) ข้อความละ 4 ตัวอักษรตามแถวเวลา: รหัสชื่อ, "-" ถ้าช่องว่าง, "?" ถ้าอ่านไม่ออกหรือเป็นชื่อที่ไม่อยู่ในรายการ
+- weeks: ทุกสัปดาห์ในรูปจากบนลงล่าง สัปดาห์ละ 7 ข้อความ (อาทิตย์ถึงเสาร์) ข้อความละ ${NS} ตัวอักษรตามแถวเวลา: รหัสชื่อ, "-" ถ้าช่องว่าง, "?" ถ้าอ่านไม่ออกหรือเป็นชื่อที่ไม่อยู่ในรายการ
 - รวมช่องของวันนอกเดือนที่ไม่มีเลขวันที่แต่มีชื่อด้วย
 - green, yellow: เลขวันที่ที่พื้นสีเขียว/เหลือง ; red: เลขวันที่ที่ตัวเลขเป็นสีแดง
 - yearBE เป็น พ.ศ. 4 หลัก
@@ -704,7 +725,7 @@ function parseRead(r){
   const y=Number(r?.yearBE)-543,m=Number(r?.month)-1;
   if(!(y>=2000&&y<=2100&&m>=0&&m<12&&Array.isArray(r.weeks)))return null;
   const first=mk(y,m,1),n=Math.ceil((first.getDay()+new Date(y,m+1,0).getDate())/7);
-  if(r.weeks.length<n||!r.weeks.slice(0,n).every(w=>Array.isArray(w)&&w.length===7&&w.every(c=>/^[0-3?-]{4}$/.test(c))))return null;
+  if(r.weeks.length<n||!r.weeks.slice(0,n).every(w=>Array.isArray(w)&&w.length===7&&w.every(c=>c.length===NS&&/^[0-3?-]+$/.test(c))))return null;
   const has=(list,d)=>Array.isArray(list)&&list.includes(d);
   const out=[];
   r.weeks.slice(0,n).flat().forEach((code,i)=>{
@@ -723,10 +744,10 @@ function showRead(){
   $('readTitle').textContent=parsed.label;
   $('readInfo').textContent=`อ่านได้ ${parsed.days.length} วัน · ต่างจากเดิม ${parsed.days.filter(changed).length} วัน (แถบสีม่วง)`
     +(unknown?` · มี ${unknown} วันที่อ่านบางช่องไม่ได้ จะคงค่าเดิมไว้`:'')
-    +(parsed.bad?` · มี ${parsed.bad} สัปดาห์ที่เลขวันที่ไม่ตรงกับเดือน จึงข้ามไป`:'')
+    +(parsed.bad?` · มี ${parsed.bad} สัปดาห์ที่เลขวันที่หรือเวลากะไม่ตรง จึงข้ามไป`:'')
     +(parsed.unknownNames.length?` · ชื่อที่ไม่อยู่ในรายการ: ${parsed.unknownNames.join(', ')}`:'')+' กรุณาตรวจก่อนบันทึก';
   $('readList').innerHTML=parsed.days.map(x=>{const d=parse(x.k);return `<p class="${changed(x)?'changed':''}"><b>${DOW[d.getDay()]} ${lbl(d)}${x.unknown?' ⚠️':''}</b>${x.a.map((p,s)=>`${time(s)} ${p<0?'—':esc(S.names[p])}`).join(' · ')}</p>`}).join('');
-  $('readSave').hidden=false;
+  $('readSave').hidden=false;$('readPush').hidden=!gh();
 }
 
 /* อ่านไฟล์ .xlsx (zip) โดยไม่ใช้ไลบรารีภายนอก */
@@ -787,15 +808,22 @@ function parseGrid(grid,unknownNames){
   if(!cands.length)return null;
   const isTime=v=>/^\d{1,2}[.:]\d{2}\s*[-–]\s*\d{1,2}[.:]\d{2}/.test(v||'');
   let sun=-1;for(const row of grid){const i=(row||[]).findIndex(v=>v==='อาทิตย์'||v==='อา.');if(i>=0){sun=i;break}}
-  const weeks=[];
-  for(let r=1;r+3<grid.length;r++){
+  const norm=v=>String(v).match(/\d{1,2}[.:]\d{2}/g)?.slice(0,2).map(t=>t.replace('.',':').padStart(5,'0')).join('-');
+  const known=S.slots.map(x=>x.join('-'));
+  const weeks=[];let odd=0;
+  for(let r=1;r<grid.length;r++){
     const tc=(grid[r]||[]).findIndex(isTime);
-    if(tc<0||![1,2,3].every(i=>isTime(grid[r+i]?.[tc])))continue;
+    if(tc<0)continue;
+    let n=1;while(isTime(grid[r+n]?.[tc]))n++;
+    if(n<4)continue;
+    const map=IDX.map(()=>-1);let ok=true;
+    for(let j=0;j<n;j++){const s=known.indexOf(norm(grid[r+j][tc]));if(s<0||map[s]>=0)ok=false;else map[s]=r+j}
+    if(!ok){odd++;r+=n-1;continue}
     const first=sun>=0?sun:tc+1;
     const nums=Array.from({length:7},(_,i)=>{const n=Number(grid[r-1]?.[first+i]);
       if(n>40000)return new Date(Date.UTC(1899,11,30)+n*864e5).getUTCDate();
       return Number.isInteger(n)&&n>=1&&n<=31?n:0});
-    weeks.push({r,first,nums});r+=3;
+    weeks.push({r,first,nums,map});r+=n-1;
   }
   /* หาวันอาทิตย์ต้นแถวที่เลขวันที่ตรงกันทุกช่อง สำหรับเดือนที่สมมติ */
   const place=({y,m})=>{
@@ -816,11 +844,11 @@ function parseGrid(grid,unknownNames){
   };
   const best=cands.map(place).sort((a,b)=>b.hit-a.hit||a.bad-b.bad)[0];
   const {y,m}=best,out=[];
-  weeks.forEach(({r,first},w)=>{
+  weeks.forEach(({first,map},w)=>{
     const start=best.starts[w];if(!start)return;
     for(let i=0;i<7;i++){
       const d=add(start,i),k=key(d),old=get(k).a;let unknown=false;
-      const names=[0,1,2,3].map(s=>String(grid[r+s]?.[first+i]||'').trim());
+      const names=map.map(r=>r<0?'':String(grid[r]?.[first+i]||'').trim());
       /* ช่องว่างนอกเดือน หรือทั้งสัปดาห์ที่ไม่มีเลขวันที่ ไม่นำมาใช้ */
       if(!names.some(Boolean)&&(d.getMonth()!==m||!weeks[w].nums.some(n=>n)))continue;
       const a=names.map((name,s)=>{
@@ -831,11 +859,11 @@ function parseGrid(grid,unknownNames){
       out.push({k,a,unknown});
     }
   });
-  return out.length?{y,m,days:out,bad:best.bad}:null;
+  return out.length?{y,m,days:out,bad:best.bad+odd}:odd?{y,m,days:[],bad:odd}:null;
 }
 async function parseExcel(buf){
   const unknown=new Set(),sheets=(await readXlsx(buf)).map(g=>parseGrid(g,unknown)).filter(Boolean);
-  if(!sheets.length)return null;
+  if(!sheets.some(x=>x.days.length))return null;
   sheets.sort((a,b)=>a.y-b.y||a.m-b.m);
   const days=new Map();
   // วันในเดือนของชีตนั้นมีสิทธิ์เหนือวันคาบเกี่ยวจากชีตอื่น
@@ -846,6 +874,7 @@ async function parseExcel(buf){
 function parseJson(text){
   const r=JSON.parse(text.replace(/^\uFEFF/,''));
   if(r?.app!=='team-roster'||!r.days)return null;
+  if(r.slots&&r.slots.map(x=>x.join('-')).join()!==S.slots.map(x=>x.join('-')).join())return null;
   const data=clean(r),unknownNames=new Set();
   const days=Object.keys(data.days).sort().map(k=>{
     const e=data.days[k],old=get(k).a;let unknown=false;
@@ -875,7 +904,7 @@ $('blankBtn').onclick=()=>{
 $('addFile').onchange=async ev=>{
   const f=ev.target.files[0];ev.target.value='';if(!f)return;
   $('addDlg').close();parsed=null;
-  $('readTitle').textContent='อ่านไฟล์';$('readList').innerHTML='';$('readSave').hidden=true;
+  $('readTitle').textContent='อ่านไฟล์';$('readList').innerHTML='';$('readSave').hidden=true;$('readPush').hidden=true;
   const image=f.type.startsWith('image/');
   $('readInfo').textContent=image?'กำลังอ่านรูป… อาจใช้เวลาประมาณ 1 นาที':'กำลังอ่านไฟล์…';
   $('readDlg').showModal();
@@ -891,7 +920,7 @@ $('addFile').onchange=async ev=>{
     }
     if(ctl!==abort||ctl.signal.aborted)return;
     parsed=result;
-    if(parsed)showRead();else $('readInfo').textContent='ไม่พบตารางเวรในไฟล์ ต้องมีชื่อเดือนกับปี (เช่น ก.พ.70) และแถวเวลา 4 แถวตามฟอร์ม';
+    if(parsed)showRead();else $('readInfo').textContent='ไม่พบตารางเวรในไฟล์ ต้องมีชื่อเดือนกับปี (เช่น ก.พ.70) และแถวเวลากะตรงกับที่ตั้งไว้ในแอป';
   }catch(e){
     if(ctl!==abort||e.code==='cancelled')return;
     $('readInfo').textContent={not_granted:'ยังไม่ได้อนุญาตให้ใช้ Claude อ่านรูป',rate_limited:'ใช้งานถี่เกินไปหรือถึงขีดจำกัด ลองใหม่ภายหลัง',image_rejected:'เปิดรูปนี้ไม่ได้ ลองรูป PNG หรือ JPG อื่น',images_unavailable:'มุมมองนี้ส่งรูปให้ Claude ไม่ได้'}[e.code]||'อ่านไฟล์ไม่สำเร็จ ตรวจว่าเป็นไฟล์ .xlsx, .json หรือรูปที่เปิดได้';
@@ -918,7 +947,7 @@ async function pull(){
   if(window.claude?.use||!/^https?:$/.test(location.protocol)||pulling||document.querySelector('dialog[open]'))return;
   pulling=true;
   try{
-    const res=await fetch('data.json',{cache:'no-store'});
+    const res=await fetch('data.json?t='+Date.now(),{cache:'no-store'});
     if(res.ok){
       const r=await res.json();
       if(r.app==='team-roster'&&r.days&&r.published>seen()){
@@ -928,6 +957,7 @@ async function pull(){
           Object.assign(S,{names:data.names,slots:data.slots,brk:data.brk,otRate:data.otRate});
         });
         mark(r.published);
+        if(r.xsha)try{localStorage.setItem(XKEY,r.xsha)}catch(e){}
       }
     }
   }catch(e){/* ออฟไลน์หรือยังไม่มีไฟล์ */}
@@ -936,11 +966,18 @@ async function pull(){
 }
 /* roster.xlsx ที่วางไว้ข้างแอป: ใช้เมื่อเนื้อไฟล์เปลี่ยน และอ่านได้ครบไม่มีข้อสงสัยเท่านั้น */
 const XKEY=KEY+'.xlsx';
-async function pullExcel(){
-  const res=await fetch('roster.xlsx',{cache:'no-store'});
-  if(!res.ok)return;
+async function fetchExcel(){
+  let res=await fetch('roster.xlsx?t='+Date.now(),{cache:'no-store'});
+  if(!res.ok)res=await fetch('roster.xlsx.xlsx?t='+Date.now(),{cache:'no-store'});
+  if(!res.ok)return null;
   const buf=await res.arrayBuffer();
   const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',buf))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  return{buf,hash};
+}
+async function pullExcel(){
+  const f=await fetchExcel();
+  if(!f)return;
+  const{buf,hash}=f;
   let last='';try{last=localStorage.getItem(XKEY)||''}catch(e){}
   if(hash===last)return;
   const x=await parseExcel(buf);
@@ -951,18 +988,70 @@ async function pullExcel(){
 }
 addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
 addEventListener('online',pull);
+setInterval(()=>{if(!document.hidden)pull()},120000);
+
+/* ---------- ส่งให้ทุกเครื่อง: เขียน data.json ลง repo ของแอปนี้ ---------- */
+const TOKEN='gh.token';
+const gh=()=>{
+  const owner=location.hostname.match(/^([\w-]+)\.github\.io$/)?.[1],repo=location.pathname.split('/')[1];
+  return owner&&repo&&!repo.includes('.')?{owner,repo}:null;
+};
+const token=()=>{try{return localStorage.getItem(TOKEN)||''}catch(e){return ''}};
+function askKey(msg){
+  document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+  $('ghKey').value='';$('keyDlg').showModal();if(msg)toast(msg);
+}
+let pushing=false;
+async function push(){
+  const g=gh(),key_=token();
+  if(!g||pushing)return;
+  if(!key_){askKey('ใส่รหัสผู้ดูแลก่อน แล้วกดส่งอีกครั้ง');return}
+  document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+  pushing=true;toast('กำลังส่ง…');
+  const url=`https://api.github.com/repos/${g.owner}/${g.repo}/contents/data.json`;
+  const headers={Authorization:'Bearer '+key_,Accept:'application/vnd.github+json'};
+  try{
+    let sha,remote=0;
+    const old=await fetch(url+'?t='+Date.now(),{headers,cache:'no-store'});
+    if(old.status===401){askKey('รหัสไม่ถูกต้องหรือหมดอายุ');return}
+    if(old.ok){
+      const o=await old.json();sha=o.sha;
+      try{remote=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(o.content.replace(/\s/g,'')),c=>c.charCodeAt(0)))).published||0}catch(e){}
+    }else if(old.status!==404){toast('ส่งไม่สำเร็จ ลองใหม่อีกครั้ง');return}
+    if(remote>seen()&&!confirm('บน GitHub มีข้อมูลใหม่กว่าที่เครื่องนี้เคยรับ ต้องการส่งทับหรือไม่'))return;
+    const published=Date.now(),{theme:_,...data}=S;
+    let xsha;try{xsha=(await fetchExcel())?.hash}catch(e){}
+    const bytes=new TextEncoder().encode(JSON.stringify({...data,published,...(xsha?{xsha}:{})}));
+    const res=await fetch(url,{method:'PUT',headers,body:JSON.stringify({message:'อัปเดตตารางเวรจากแอป',content:btoa(String.fromCharCode(...bytes)),...(sha?{sha}:{})})});
+    if(res.ok){mark(published);if(xsha)try{localStorage.setItem(XKEY,xsha)}catch(e){}toast('ส่งแล้ว เครื่องอื่นจะได้ข้อมูลใน 1–10 นาที')}
+    else if(res.status===401)askKey('รหัสไม่ถูกต้องหรือหมดอายุ');
+    else if(res.status===403||res.status===404)askKey('รหัสนี้ไม่มีสิทธิ์แก้ repo '+g.repo);
+    else toast('ส่งไม่สำเร็จ ลองใหม่อีกครั้ง');
+  }catch(e){toast('ส่งไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่')}
+  finally{pushing=false}
+}
+$('pushBtn').hidden=$('keyBtn').hidden=!gh();
+$('pushBtn').onclick=push;
+$('keyBtn').onclick=()=>askKey();
+$('keySave').onclick=()=>{
+  const v=$('ghKey').value.trim();if(!v){toast('ยังไม่ได้ใส่รหัส');return}
+  try{localStorage.setItem(TOKEN,v)}catch(e){toast('เครื่องนี้เก็บรหัสไม่ได้');return}
+  $('keyDlg').close();toast('บันทึกรหัสแล้ว');
+};
+$('keyDel').onclick=()=>{try{localStorage.removeItem(TOKEN)}catch(e){}$('keyDlg').close();toast('ลบรหัสแล้ว')};
+$('readPush').onclick=()=>{$('readSave').click();push()};
 
 /* ---------- ตั้งค่า / นำทาง ---------- */
 $('setBtn').onclick=()=>{
   if(locked())return;
   $('setNames').innerHTML=S.names.map((n,i)=>`<input type="text" id="n${i}" maxlength="20" value="${esc(n)}" aria-label="ชื่อคนที่ ${i+1}">`).join('');
   $('setSlots').innerHTML=S.slots.map((s,i)=>`<div class="two"><label><input type="time" id="a${i}" value="${s[0]}" aria-label="เวลาเข้า ${i+1}"></label><label><input type="time" id="b${i}" value="${s[1]}" aria-label="เวลาออก ${i+1}"></label></div>`).join('');
-  $('setOt').innerHTML=[2,3].map(s=>`<label>${time(s)}<input type="number" id="o${s}" min="0" max="24" step="0.5" inputmode="decimal" value="${S.otRate[s]}"></label>`).join('');
+  $('setOt').innerHTML=IDX.map(s=>`<label>${time(s)}<input type="number" id="o${s}" min="0" max="24" step="0.5" inputmode="decimal" value="${S.otRate[s]}"></label>`).join('');
   $('brk').value=S.brk;$('setDlg').showModal();
 };
 $('setSave').onclick=()=>{
   $('setDlg').close();
-  change('บันทึกการตั้งค่าแล้ว',()=>S=clean({...S,names:[0,1,2,3].map(i=>$('n'+i).value.trim()),slots:[0,1,2,3].map(i=>[$('a'+i).value,$('b'+i).value]),brk:$('brk').value,otRate:[0,0,$('o2').value,$('o3').value]}));
+  change('บันทึกการตั้งค่าแล้ว',()=>S=clean({...S,names:[0,1,2,3].map(i=>$('n'+i).value.trim()),slots:IDX.map(i=>[$('a'+i).value,$('b'+i).value]),brk:$('brk').value,otRate:IDX.map(i=>$('o'+i).value)}));
 };
 $('theme').onclick=()=>{S.theme=theme()==='dark'?'light':'dark';render();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const go=n=>{view=mk(view.getFullYear(),view.getMonth()+n,1);render()};
